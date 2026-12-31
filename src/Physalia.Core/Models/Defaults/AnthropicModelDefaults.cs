@@ -13,7 +13,8 @@ namespace Physalia.Core.Models.Defaults;
 /// <remarks>
 /// Design guidelines for editing this table: <c>planning/model-defaults.md</c> (repo root).
 /// Source: platform.claude.com/docs/en/build-with-claude/adaptive-thinking and
-/// platform.claude.com/docs/en/build-with-claude/effort (checked 2026-07-25).
+/// platform.claude.com/docs/en/build-with-claude/effort (checked 2026-07-25; the 5.5 / 5.6 /
+/// Haiku 5.5 rows checked 2026-12-30 against the Claude API model-migration guide).
 /// Generational summary: Sonnet 4.6 / Opus 4.6 and earlier accept
 /// the manual <c>enabled</c>/<c>budget_tokens</c> form and normal sampling parameters.
 /// Opus 5 / Sonnet 5 / Opus 4.7+ / Fable / Mythos are adaptive-only (manual form is
@@ -27,6 +28,9 @@ namespace Physalia.Core.Models.Defaults;
 /// level: <c>thinking: { type: "disabled" }</c> is accepted only at effort "high" or
 /// below, and 400s at "xhigh"/"max". If an effort input is ever exposed, that pairing
 /// becomes a new <see cref="Entry"/> axis rather than a special case in the provider.
+/// Opus 5.5 / 5.6 and Sonnet 5.5 / 5.6 go further: thinking cannot be disabled at ANY effort,
+/// and their effort default is "medium". An explicit "off" on a model that cannot disable
+/// thinking is honoured as closely as the API allows: no thinking config, effort "low".
 /// </remarks>
 public static class AnthropicModelDefaults
 {
@@ -82,6 +86,15 @@ public static class AnthropicModelDefaults
         ("mythos-preview", new Entry(true, true, true, false, false, true)),
         ("mythos", new Entry(true, false, true, false, false, true)),
 
+        // Opus 5.5 / 5.6 and Sonnet 5.5 / 5.6: adaptive-only and thinking can NOT be turned
+        // off — {type:"disabled"} is a 400 at every effort level (Sonnet 5.5's only off-switch,
+        // "between_tools", is not modelled). These must precede "opus-5"/"sonnet-5", which
+        // would otherwise match them and send the rejected "disabled" form.
+        ("opus-5-6", new Entry(true, false, true, false, false, true)),
+        ("opus-5-5", new Entry(true, false, true, false, false, true)),
+        ("sonnet-5-6", new Entry(true, false, true, false, false, true)),
+        ("sonnet-5-5", new Entry(true, false, true, false, false, true)),
+
         // Opus 5: adaptive-only, thinking ON by default (the break from 4.7/4.8), no
         // sampling params. "opus-5" cannot collide with "opus-4-5" — the generation digit
         // sits directly after "opus-".
@@ -93,6 +106,12 @@ public static class AnthropicModelDefaults
 
         // Sonnet 5: adaptive-only, thinking ON by default, no sampling params.
         ("sonnet-5", new Entry(true, false, true, true, false, true)),
+
+        // Haiku 5.5: adaptive, thinking ON by default, budget_tokens removed, non-default
+        // sampling rejected. "disabled" is accepted at effort "high" or below — the builder
+        // never sends an effort with it, and the model's own default is "medium".
+        // (Haiku 4.5 is deliberately absent: it still takes the manual form — the fallback.)
+        ("haiku-5", new Entry(true, false, true, true, false, true)),
 
         // Opus 4.6 / Sonnet 4.6: adaptive and (deprecated) manual both accepted,
         // thinking off by default, sampling params accepted.

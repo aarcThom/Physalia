@@ -241,6 +241,16 @@ public class LlmCall : RoutingComponentBase<Instructions>, IStreamingTextSource
         // so it seeds the message instead of competing with the response-side warnings below.
         string? warning = _repairWarning;
 
+        // A refusal (Claude's safety classifiers, OpenAI's content filter) is HTTP 200 with empty or
+        // partial text. Passed on as Success it reads downstream as a complete answer, so the round
+        // fails instead, saying why.
+        if (StopReasons.IsRefusal(_stopReason) && _toolCalls is not { Count: > 0 })
+        {
+            const string refused = "The model declined to answer this request (stop reason: refusal). "
+                + "Nothing it produced was passed on as an answer — rephrase the request, or try another model.";
+            return RoutingResult.Fail(refused, AppendWarning(warning, refused), GH_RuntimeMessageLevel.Warning);
+        }
+
         // Truncation names the actionable fix, so it wins over the thinking-only warning.
         if (StopReasons.IsTruncation(_stopReason))
         {

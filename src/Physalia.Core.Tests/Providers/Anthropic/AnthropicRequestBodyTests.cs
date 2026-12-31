@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Physalia Contributors
+﻿// Copyright (c) 2026 Physalia Contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using System.Text.Json.Nodes;
@@ -256,5 +256,64 @@ public class AnthropicRequestBodyTests
         string assistantContent = messages[1]!["content"]!.GetValue<string>();
         Assert.False(string.IsNullOrWhiteSpace(assistantContent));
         Assert.DoesNotContain("<think", assistantContent, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("claude-opus-5-6")]
+    [InlineData("claude-opus-5-5")]
+    [InlineData("claude-sonnet-5-6")]
+    [InlineData("claude-sonnet-5-5")]
+    public void Build_Claude55And56_ExplicitZero_NeverSendsDisabled_LowersEffort(string modelId)
+    {
+        // "disabled" is a 400 on these at every effort level; "off" becomes no config + low effort.
+        JsonObject body = Build(new AnthropicConfig(modelId, "key", ThinkingBudget: 0));
+
+        Assert.Null(body["thinking"]);
+        Assert.Equal("low", body["output_config"]!["effort"]!.GetValue<string>());
+        Assert.Null(body["temperature"]);
+    }
+
+    [Theory]
+    [InlineData("claude-opus-5-6")]
+    [InlineData("claude-sonnet-5-6")]
+    [InlineData("claude-haiku-5-5")]
+    [InlineData("claude-fable-5-2")]
+    public void Build_CurrentGeneration_Unspecified_AdaptiveMediumNoSampling(string modelId)
+    {
+        JsonObject body = Build(new AnthropicConfig(modelId, "key", Temperature: 0.7f, TopK: 40));
+
+        Assert.Equal("adaptive", body["thinking"]!["type"]!.GetValue<string>());
+        Assert.Equal("summarized", body["thinking"]!["display"]!.GetValue<string>());
+        Assert.Equal("medium", body["output_config"]!["effort"]!.GetValue<string>());
+        Assert.Null(body["temperature"]);
+        Assert.Null(body["top_k"]);
+    }
+
+    [Fact]
+    public void Build_Haiku55_ManualBudget_MappedToAdaptive()
+    {
+        // budget_tokens is removed on Haiku 5.5 (unlike Haiku 4.5, which still requires it).
+        JsonObject body = Build(new AnthropicConfig("claude-haiku-5-5", "key", ThinkingBudget: 2048));
+
+        Assert.Equal("adaptive", body["thinking"]!["type"]!.GetValue<string>());
+        Assert.Null(body["thinking"]!["budget_tokens"]);
+    }
+
+    [Fact]
+    public void Build_Haiku55_ExplicitZero_SendsDisabledWithoutEffort()
+    {
+        JsonObject body = Build(new AnthropicConfig("claude-haiku-5-5", "key", ThinkingBudget: 0));
+
+        Assert.Equal("disabled", body["thinking"]!["type"]!.GetValue<string>());
+        Assert.Null(body["output_config"]);
+    }
+
+    [Fact]
+    public void Build_Haiku45_StillUsesManualBudget()
+    {
+        JsonObject body = Build(new AnthropicConfig("claude-haiku-4-5", "key", ThinkingBudget: 2048));
+
+        Assert.Equal("enabled", body["thinking"]!["type"]!.GetValue<string>());
+        Assert.Equal(2048, body["thinking"]!["budget_tokens"]!.GetValue<int>());
     }
 }

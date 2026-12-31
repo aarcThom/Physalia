@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Physalia Contributors
+﻿// Copyright (c) 2026 Physalia Contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using System.Text.Json.Nodes;
@@ -104,5 +104,65 @@ public class OpenAIRequestBodyTests
 
         // messages[0] is the system prompt; [2] is the assistant turn.
         Assert.Equal("answer", messages[2]!["content"]!.GetValue<string>());
+    }
+
+    private static readonly IReadOnlyList<LlmToolDefinition> OneTool = new[]
+    {
+        new LlmToolDefinition("get_weather", "Weather for a city.", "{\"type\":\"object\",\"properties\":{}}"),
+    };
+
+    private static JsonObject BuildWithTools(OpenAICompatibleConfig config)
+        => new TestableOpenAIProvider().Build(config, tools: OneTool);
+
+    [Theory]
+    [InlineData("gpt-6.3-astra")]
+    [InlineData("gpt-6-sol")]
+    [InlineData("gpt-6.1-terra")]
+    [InlineData("openai/gpt-6.2-sol")]
+    public void Build_Gpt6_IsReasoningModel(string modelId)
+    {
+        JsonObject body = Build(new OpenAICompatibleConfig(modelId, MaxTokens: 4096, Temperature: 0.4f));
+
+        Assert.Equal(4096, body["max_completion_tokens"]!.GetValue<int>());
+        Assert.Null(body["max_tokens"]);
+        Assert.Null(body["temperature"]);
+        Assert.Null(body["top_p"]);
+    }
+
+    [Theory]
+    [InlineData("gpt-6-sol")]
+    [InlineData("gpt-6-luna")]
+    [InlineData("gpt-6.1-terra")]
+    public void Build_Gpt6ToolsWithoutReasoning_WithTools_ForcesEffortNone(string modelId)
+    {
+        JsonObject body = BuildWithTools(new OpenAICompatibleConfig(modelId, ReasoningEffort: "high"));
+
+        Assert.Equal("none", body["reasoning_effort"]!.GetValue<string>());
+        Assert.NotNull(body["tools"]);
+    }
+
+    [Fact]
+    public void Build_Gpt6Sol_WithoutTools_KeepsConfiguredEffort()
+    {
+        JsonObject body = Build(new OpenAICompatibleConfig("gpt-6-sol", ReasoningEffort: "high"));
+
+        Assert.Equal("high", body["reasoning_effort"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void Build_Gpt56_WithTools_DropsExplicitEffort()
+    {
+        JsonObject body = BuildWithTools(new OpenAICompatibleConfig("gpt-5.6-sol", ReasoningEffort: "high"));
+
+        Assert.Null(body["reasoning_effort"]);
+        Assert.NotNull(body["max_completion_tokens"]);
+    }
+
+    [Fact]
+    public void Build_Gpt55_WithTools_KeepsEffort()
+    {
+        JsonObject body = BuildWithTools(new OpenAICompatibleConfig("gpt-5.5", ReasoningEffort: "high"));
+
+        Assert.Equal("high", body["reasoning_effort"]!.GetValue<string>());
     }
 }

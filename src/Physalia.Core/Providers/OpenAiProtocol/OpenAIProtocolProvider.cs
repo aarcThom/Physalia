@@ -64,9 +64,33 @@ public abstract class OpenAIProtocolProvider : ProtocolProviderBase<OpenAIProtoc
         }
 
         // reasoning_effort is only understood by reasoning-capable models/servers — omit otherwise.
-        if (!string.IsNullOrWhiteSpace(config.ReasoningEffort))
+        string? effort = string.IsNullOrWhiteSpace(config.ReasoningEffort) ? null : config.ReasoningEffort;
+
+        // GPT-5.6 / GPT-6 tie function tools on Chat Completions to the effort, and a request
+        // with tools and the wrong effort is a 400 — sending tools alone triggers it on the
+        // models that do not default to "none". Shape the effort so a tool-carrying round is
+        // accepted; a round without tools keeps the configured effort.
+        if (tools is { Count: > 0 })
         {
-            body["reasoning_effort"] = config.ReasoningEffort;
+            switch (model.Tools)
+            {
+                case OpenAIModelDefaults.ChatTools.OmitEffort when effort is not null
+                    && !effort.Equals("none", StringComparison.OrdinalIgnoreCase):
+                    effort = null;
+                    break;
+
+                case OpenAIModelDefaults.ChatTools.EffortNone:
+                    effort = "none";
+                    break;
+
+                // ResponsesOnly: nothing on this endpoint makes tools legal; the server's 400
+                // names /v1/responses, which is the honest message to surface.
+            }
+        }
+
+        if (effort is not null)
+        {
+            body["reasoning_effort"] = effort;
         }
 
         // DeepSeek V4 emits reasoning_content only when thinking is requested explicitly.

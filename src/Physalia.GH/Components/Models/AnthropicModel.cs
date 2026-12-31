@@ -31,7 +31,7 @@ public class AnthropicModel : ModelComponentBase
 
     /// <inheritdoc/>
     protected override string ModelIdDescription =>
-        "Which Claude to use, e.g. claude-sonnet-4-6. The Picker placed alongside fills with whatever the key can reach.";
+        "Which Claude to use, e.g. claude-sonnet-5-6. The Picker placed alongside fills with whatever the key can reach.";
 
     /// <inheritdoc/>
     protected override string ModelOutputDescription =>

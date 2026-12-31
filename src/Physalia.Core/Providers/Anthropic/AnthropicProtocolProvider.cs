@@ -48,6 +48,11 @@ public abstract class AnthropicProtocolProvider : ProtocolProviderBase<Anthropic
     // control whether thinking runs at all.
     private const string AdaptiveThinkingEffort = "medium";
 
+    // Effort sent when thinking is explicitly switched OFF on a model that cannot disable it
+    // (Fable, Mythos, Opus 5.5 / 5.6, Sonnet 5.5 / 5.6) — the API's own advice: omit the
+    // thinking config and lower the effort. "disabled" there is a 400.
+    private const string ThinkingOffEffort = "low";
+
     /// <summary>
     /// Builds the JSON request body. Override in subclasses to inject provider-specific fields.
     /// </summary>
@@ -78,6 +83,7 @@ public abstract class AnthropicProtocolProvider : ProtocolProviderBase<Anthropic
         // null = auto (model default), 0 = explicitly off, -1 = adaptive, >0 = manual budget.
         JsonObject? thinking = null;
         int? manualBudget = null;
+        bool thinkingOffRequested = false;
 
         switch (config.ThinkingBudget)
         {
@@ -92,14 +98,15 @@ public abstract class AnthropicProtocolProvider : ProtocolProviderBase<Anthropic
                 break;
 
             case 0:
+                thinkingOffRequested = true;
                 if (model.ThinkingOnByDefault && model.SupportsDisabled)
                 {
                     thinking = new JsonObject { ["type"] = "disabled" };
                 }
 
                 // Models that are off by default need nothing; models that cannot be
-                // disabled (Fable/Mythos) get no config — display stays omitted, which
-                // is the closest available approximation of "off".
+                // disabled (Fable/Mythos/Opus 5.5+/Sonnet 5.5+) get no config and a low
+                // effort below — the closest available approximation of "off".
                 break;
 
             case < 0:
@@ -171,6 +178,13 @@ public abstract class AnthropicProtocolProvider : ProtocolProviderBase<Anthropic
             && thinking["type"]!.GetValue<string>() == "adaptive")
         {
             body["output_config"] = new JsonObject { ["effort"] = AdaptiveThinkingEffort };
+        }
+        else if (thinkingOffRequested
+            && model.SupportsEffort
+            && model.ThinkingOnByDefault
+            && !model.SupportsDisabled)
+        {
+            body["output_config"] = new JsonObject { ["effort"] = ThinkingOffEffort };
         }
 
         // Sampling parameters are omitted whenever thinking is active (extended thinking

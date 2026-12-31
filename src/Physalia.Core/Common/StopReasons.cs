@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Physalia Contributors
+﻿// Copyright (c) 2026 Physalia Contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 namespace Physalia.Core.Common;
@@ -20,4 +20,17 @@ public static class StopReasons
         stopReason is not null &&
         (stopReason.Equals("max_tokens", StringComparison.OrdinalIgnoreCase) ||
          stopReason.Equals("length", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Returns true when the provider declined to answer: Anthropic's <c>refusal</c> (a safety
+    /// classifier stopping the turn, HTTP 200, on the Claude 4.7+ and 5.x generations) or the
+    /// OpenAI protocol's <c>content_filter</c>. Either way the text is empty or partial and must
+    /// not be passed on as a complete answer.
+    /// </summary>
+    /// <param name="stopReason">The raw provider stop/finish reason, or null.</param>
+    /// <returns>true when the response was declined; otherwise false.</returns>
+    public static bool IsRefusal(string? stopReason) =>
+        stopReason is not null &&
+        (stopReason.Equals("refusal", StringComparison.OrdinalIgnoreCase) ||
+         stopReason.Equals("content_filter", StringComparison.OrdinalIgnoreCase));
 }

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Physalia Contributors
+﻿// Copyright (c) 2026 Physalia Contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 namespace Physalia.Core.Models.Defaults;
@@ -16,7 +16,11 @@ namespace Physalia.Core.Models.Defaults;
 /// emits reasoning_content only when the body carries <c>thinking: { type: "enabled" }</c>;
 /// deepseek-chat/deepseek-reasoner retire 2026-07-24) and the OpenAI reasoning-model docs
 /// (o-series / GPT-5 require <c>max_completion_tokens</c> instead of <c>max_tokens</c> and
-/// reject sampling parameters).
+/// reject sampling parameters). GPT-6 / GPT-5.6 tool rules checked 2026-12-30 against
+/// learn.microsoft.com/azure/foundry/openai/how-to/reasoning ("Tool calling with reasoning
+/// models"), which mirrors OpenAI's Chat Completions behaviour: function tools on
+/// /v1/chat/completions are limited by reasoning effort, and the Astra line plus
+/// gpt-6.1-sol / gpt-6.2-sol accept function tools ONLY on /v1/responses.
 /// </remarks>
 public static class OpenAIModelDefaults
 {
@@ -34,10 +38,43 @@ public static class OpenAIModelDefaults
     /// <param name="AllowsSampling">
     /// Whether temperature/top_p are accepted. OpenAI reasoning models reject them.
     /// </param>
+    /// <param name="Tools">
+    /// How the model accepts function tools on Chat Completions. See <see cref="ChatTools"/>.
+    /// </param>
     public sealed record Entry(
         bool ThinkingOnByDefault,
         bool UsesMaxCompletionTokens,
-        bool AllowsSampling);
+        bool AllowsSampling,
+        ChatTools Tools = ChatTools.Any);
+
+    /// <summary>
+    /// How a model accepts function tools on the Chat Completions endpoint. GPT-5.6 and GPT-6
+    /// tie this to <c>reasoning_effort</c>, and sending <c>tools</c> alone is enough to trigger
+    /// the 400 on the models whose default effort is not <c>none</c>.
+    /// </summary>
+    public enum ChatTools
+    {
+        /// <summary>Tools work at any reasoning effort.</summary>
+        Any,
+
+        /// <summary>
+        /// Tools work only with <c>reasoning_effort</c> omitted (or <c>none</c>); any explicit
+        /// effort is rejected alongside tools. GPT-5.6 — omitted, the model still reasons.
+        /// </summary>
+        OmitEffort,
+
+        /// <summary>
+        /// Tools work only with <c>reasoning_effort: "none"</c> — the model calls tools without
+        /// reasoning. gpt-6-sol, gpt-6-luna, gpt-6.1-terra.
+        /// </summary>
+        EffortNone,
+
+        /// <summary>
+        /// Function tools are rejected on Chat Completions outright; they need the Responses API.
+        /// gpt-6-astra, gpt-6.1-sol, gpt-6.2-astra, gpt-6.2-sol, gpt-6.3-astra.
+        /// </summary>
+        ResponsesOnly,
+    }
 
     /// <summary>
     /// Profile for models not in the table: plain chat-completions behaviour.
@@ -49,6 +86,9 @@ public static class OpenAIModelDefaults
 
     private static readonly Entry OpenAIReasoning = new(false, true, false);
     private static readonly Entry DeepSeekThinking = new(true, false, true);
+    private static readonly Entry Gpt56 = OpenAIReasoning with { Tools = ChatTools.OmitEffort };
+    private static readonly Entry Gpt6ToolsWithoutReasoning = OpenAIReasoning with { Tools = ChatTools.EffortNone };
+    private static readonly Entry Gpt6ResponsesOnlyTools = OpenAIReasoning with { Tools = ChatTools.ResponsesOnly };
 
     // Matched with Contains against the model ID with any "provider/" namespace stripped.
     // Ordered — first match wins.
@@ -63,6 +103,13 @@ public static class OpenAIModelDefaults
     // "o1"/"o3"/"o4" as Contains patterns would false-match unrelated names.
     private static readonly (string Prefix, Entry Entry)[] PrefixModels =
     {
+        // GPT-6: reasoning models (max_completion_tokens, no sampling). The tool rule splits
+        // the family, so the specific ids come before the catch-all "gpt-6".
+        ("gpt-6-sol", Gpt6ToolsWithoutReasoning),
+        ("gpt-6-luna", Gpt6ToolsWithoutReasoning),
+        ("gpt-6.1-terra", Gpt6ToolsWithoutReasoning),
+        ("gpt-6", Gpt6ResponsesOnlyTools),
+        ("gpt-5.6", Gpt56),
         ("gpt-5", OpenAIReasoning),
         ("o1", OpenAIReasoning),
         ("o3", OpenAIReasoning),

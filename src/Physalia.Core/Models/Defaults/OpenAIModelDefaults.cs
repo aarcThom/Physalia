@@ -117,6 +117,26 @@ public static class OpenAIModelDefaults
     };
 
     /// <summary>
+    /// Whether a model on an endpoint must be driven through OpenAI's Responses API instead of
+    /// Chat Completions: true for models whose function tools are <see cref="ChatTools.ResponsesOnly"/>,
+    /// and only on OpenAI's own endpoint — OpenRouter, Azure and local servers keep their Chat
+    /// Completions surface (Azure's Responses path differs from OpenAI's).
+    /// </summary>
+    /// <param name="modelId">The model identifier.</param>
+    /// <param name="baseUrl">The endpoint's base URL.</param>
+    /// <returns>true when the request must go to <c>/responses</c>.</returns>
+    public static bool RequiresResponsesApi(string? modelId, string? baseUrl)
+    {
+        if (Resolve(modelId).Tools != ChatTools.ResponsesOnly
+            || !Uri.TryCreate(baseUrl, UriKind.Absolute, out Uri? uri))
+        {
+            return false;
+        }
+
+        return uri.Host.Equals("api.openai.com", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Resolves the behavioural profile for a model ID, falling back to
     /// <see cref="Fallback"/> for unknown models. OpenRouter-style namespaces
     /// ("openai/o3-mini") are stripped before matching.

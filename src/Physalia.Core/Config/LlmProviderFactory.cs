@@ -1,7 +1,8 @@
-// Copyright (c) 2026 Physalia Contributors
+﻿// Copyright (c) 2026 Physalia Contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using Physalia.Core.Models;
+using Physalia.Core.Models.Defaults;
 using Physalia.Core.Models.Named;
 using Physalia.Core.Providers;
 using Physalia.Core.Providers.ClaudeCode;
@@ -19,6 +20,7 @@ public static class LlmProviderFactory
 {
     private static readonly AnthropicProvider _anthropic = new();
     private static readonly OpenAICompatibleProvider _openAICompatible = new();
+    private static readonly OpenAIResponsesProvider _openAIResponses = new();
     private static readonly GeminiProvider _gemini = new();
     private static readonly ClaudeCodeProvider _claudeCode = new();
     private static readonly CodexProvider _codex = new();
@@ -32,6 +34,10 @@ public static class LlmProviderFactory
     {
         AnthropicConfig             => _anthropic,
         GeminiProtocolConfig        => _gemini,
+        // The GPT-6 Astra line cannot call tools on Chat Completions; on OpenAI's own endpoint
+        // those models go to /responses. The rule lives in the defaults table, not here.
+        OpenAICompatibleConfig c when OpenAIModelDefaults.RequiresResponsesApi(c.ModelId, c.BaseUrl)
+                                    => _openAIResponses,
         OpenAICompatibleConfig      => _openAICompatible,
         ClaudeCodeConfig            => _claudeCode,
         CodexConfig                 => _codex,

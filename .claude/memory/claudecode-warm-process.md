@@ -41,3 +41,10 @@ Confirmed against the live CLI with a console harness ([[core-console-harness]])
 conversation on a fresh session, one image with red mark-up, and the model quoted the red text back.
 
 Files: `Providers/ClaudeCode/ClaudeCodeSession.cs` (new), `Providers/ClaudeCode/ClaudeCodeProvider.cs` (rewritten), `Models/ModelConfig.cs` (+SessionKey), `Components/Core/LlmCall.cs`. Note: net7.0 — `StreamWriter.FlushAsync(ct)` is .NET 8+, use `FlushAsync()`. Builds clean. Still UNVERIFIED in live Rhino (warm-vs-cold timing, teardown leak check) — see plan `radiant-dreaming-micali.md`. Relates to [[v2-core-architecture]] and the signal lifecycle [[signal-lifecycle-summary]].
+
+**UPDATE (2026-12-31):** three changes to this design — see [[claude-code-reasoning-extraction-refusal]].
+(1) The seed (`ConversationHelpers.ToSeedContent`) now STRIPS `<think>` from assistant turns; leaving
+it in made Opus 5.6 refuse seeds as reasoning extraction. (2) The `result` line's `subtype:"success"`
+is not success: check `is_error` and `stop_reason` (`"refusal"` → refusal chunk + session dropped).
+(3) On CLI ≥ 2.1.358 the process gets `--tools ""` (zero built-in tools); the deny list is now only
+the fallback for older CLIs.

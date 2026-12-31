@@ -83,8 +83,9 @@ public abstract class OpenAIProtocolProvider : ProtocolProviderBase<OpenAIProtoc
                     effort = "none";
                     break;
 
-                // ResponsesOnly: nothing on this endpoint makes tools legal; the server's 400
-                // names /v1/responses, which is the honest message to surface.
+                // ResponsesOnly: nothing on this endpoint makes tools legal. On api.openai.com
+                // LlmProviderFactory routes these models to the Responses provider instead; on
+                // another endpoint the server's own 400 is the honest message to surface.
             }
         }
 

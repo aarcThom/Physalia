@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Physalia Contributors
+﻿// Copyright (c) 2026 Physalia Contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using System.Diagnostics;
@@ -42,6 +42,16 @@ internal sealed class ClaudeCodeSession : IDisposable
     /// actually verified; it is set to the version it was confirmed on, not to a guess.
     /// </summary>
     internal static readonly Version MinThinkingFlagsVersion = new(2, 1, 232);
+
+    /// <summary>
+    /// The lowest Claude Code CLI version verified to accept <c>--tools ""</c>, which makes NO
+    /// built-in tool available. The deny list stops tracking a moving target at this version: each
+    /// release adds tools (2.1.358 exposed ListAgents, RemoteTrigger, McpTaskCheck, PublishPlugin,
+    /// SavePlugin and ShareOnboardingGuide past it), and with <c>--tools ""</c> the init line lists
+    /// none. Set to the version it was confirmed on, not to a guess; the deny list is still sent,
+    /// and is all an older install gets.
+    /// </summary>
+    internal static readonly Version MinNoToolsFlagVersion = new(2, 1, 358);
 
     // A dedicated empty directory the CLI runs in, so its workspace / CLAUDE.md auto-discovery finds
     // nothing to load. Created once and reused across every session's process.
@@ -191,6 +201,24 @@ internal sealed class ClaudeCodeSession : IDisposable
                         yield return Fail(LlmErrorKind.InvalidRequest, parsed.Text ?? "The Claude Code CLI returned a non-success result.");
                         yield break;
 
+                    case LineKind.Refusal:
+                    {
+                        // A safety classifier stopped the turn. The CLI reports it as subtype
+                        // "success" with is_error and stop_reason "refusal", and its result text is
+                        // the CLI's own notice — which used to arrive here as the ANSWER. End the
+                        // turn as a refusal with no text instead (LLM Call fails the round, saying
+                        // why), and do NOT count it as consumed: this process's history now holds
+                        // the refused turn plus the CLI's "do not produce that again" message, and
+                        // every later turn on it can be flagged too. ClaudeCodeProvider drops the
+                        // session on a refusal, so the next call reseeds a fresh process from
+                        // Physalia's own history.
+                        string? closing = thinkingTagOpen ? ThinkingTags.Close : null;
+                        thinkingTagOpen = false;
+                        yield return new Result<LlmResponseChunk, LlmError>.Ok(
+                            new LlmResponseChunk(closing, IsLast: true, parsed.Usage, StopReason: "refusal"));
+                        yield break;
+                    }
+
                     case LineKind.Result:
                         ConsumedMessageCount = newConsumedCount;
                         LastUsedUtc = DateTime.UtcNow;
@@ -211,7 +239,7 @@ internal sealed class ClaudeCodeSession : IDisposable
                         }
 
                         yield return new Result<LlmResponseChunk, LlmError>.Ok(
-                            new LlmResponseChunk(finalDelta, IsLast: true, parsed.Usage));
+                            new LlmResponseChunk(finalDelta, IsLast: true, parsed.Usage, StopReason: parsed.StopReason));
                         yield break;
 
                     default:
@@ -315,9 +343,10 @@ internal sealed class ClaudeCodeSession : IDisposable
         Version? cliVersion = _cliVersion.Value;
         bool safeModeSupported = cliVersion is not null && cliVersion >= MinSafeModeVersion;
         bool thinkingFlagsSupported = cliVersion is not null && cliVersion >= MinThinkingFlagsVersion;
+        bool noToolsFlagSupported = cliVersion is not null && cliVersion >= MinNoToolsFlagVersion;
         _staleCliFallback = cliVersion is not null && cliVersion < MinSafeModeVersion;
 
-        var process = new Process { StartInfo = BuildStartInfo(_systemPromptFile, ModelId, safeModeSupported, thinkingFlagsSupported) };
+        var process = new Process { StartInfo = BuildStartInfo(_systemPromptFile, ModelId, safeModeSupported, thinkingFlagsSupported, noToolsFlagSupported) };
         try
         {
             if (!process.Start())
@@ -355,7 +384,8 @@ internal sealed class ClaudeCodeSession : IDisposable
         string? systemPromptFile,
         string modelId,
         bool safeModeSupported,
-        bool thinkingFlagsSupported)
+        bool thinkingFlagsSupported,
+        bool noToolsFlagSupported)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -456,6 +486,13 @@ internal sealed class ClaudeCodeSession : IDisposable
         // ToolSearch) and falsifies the prompt's "you have no tools" contract — the model then
         // narrates the aborted attempts into the conversation. Unknown names are ignored by older
         // CLIs, so over-listing is safe.
+        // --tools "" is the real switch: no built-in tool at all, whatever this CLI version adds.
+        if (noToolsFlagSupported)
+        {
+            startInfo.ArgumentList.Add("--tools");
+            startInfo.ArgumentList.Add(string.Empty);
+        }
+
         startInfo.ArgumentList.Add("--no-session-persistence");
         startInfo.ArgumentList.Add("--strict-mcp-config");
         startInfo.ArgumentList.Add("--disallowed-tools");
@@ -464,7 +501,8 @@ internal sealed class ClaudeCodeSession : IDisposable
             + "ToolSearch ReportFindings AskUserQuestion TaskCreate TaskUpdate TaskList TaskGet TaskStop "
             + "TaskOutput SendMessage Agent Workflow EnterPlanMode ExitPlanMode EnterWorktree ExitWorktree "
             + "Artifact Monitor PushNotification ScheduleWakeup CronCreate CronDelete CronList "
-            + "ListMcpResourcesTool ReadMcpResourceTool ReadMcpResourceDirTool");
+            + "ListMcpResourcesTool ReadMcpResourceTool ReadMcpResourceDirTool ListAgents RemoteTrigger "
+            + "McpTaskCheck PublishPlugin SavePlugin ShareOnboardingGuide");
         startInfo.ArgumentList.Add("-p");
 
         return startInfo;
@@ -775,9 +813,27 @@ internal sealed class ClaudeCodeSession : IDisposable
                     return new ParsedLine(LineKind.ResultError, $"The Claude Code CLI returned a non-success result: {subtype}", null);
                 }
 
-                string? resultText = root.TryGetProperty("result", out JsonElement resEl) ? resEl.GetString() : null;
+                string? resultText = root.TryGetProperty("result", out JsonElement resEl) && resEl.ValueKind == JsonValueKind.String
+                    ? resEl.GetString()
+                    : null;
+                string? stopReason = root.TryGetProperty("stop_reason", out JsonElement stopEl) && stopEl.ValueKind == JsonValueKind.String
+                    ? stopEl.GetString()
+                    : null;
                 LlmUsage usage = ParseUsage(root);
-                return new ParsedLine(LineKind.Result, resultText, usage);
+
+                // subtype "success" does NOT mean the turn succeeded: a refusal and an API error
+                // both arrive as success + is_error, with the CLI's own notice as the result text.
+                if (stopReason == "refusal")
+                {
+                    return new ParsedLine(LineKind.Refusal, null, usage, stopReason);
+                }
+
+                if (root.TryGetProperty("is_error", out JsonElement isErrEl) && isErrEl.ValueKind == JsonValueKind.True)
+                {
+                    return new ParsedLine(LineKind.ResultError, Summarise(resultText ?? "The Claude Code CLI reported an error."), null);
+                }
+
+                return new ParsedLine(LineKind.Result, resultText, usage, stopReason);
             }
 
             return ParsedLine.Other;
@@ -818,9 +874,10 @@ internal sealed class ClaudeCodeSession : IDisposable
         BlockStop,
         Result,
         ResultError,
+        Refusal,
     }
 
-    private readonly record struct ParsedLine(LineKind Kind, string? Text, LlmUsage? Usage)
+    private readonly record struct ParsedLine(LineKind Kind, string? Text, LlmUsage? Usage, string? StopReason = null)
     {
         public static ParsedLine Other { get; } = new(LineKind.Other, null, null);
     }

@@ -1,9 +1,11 @@
-// Copyright (c) 2026 Physalia Contributors
+﻿// Copyright (c) 2026 Physalia Contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using System;
 using System.Collections.Generic;
 using System.Text;
+
+using Physalia.Core.Common;
 
 namespace Physalia.Core.ConvoInstruct;
 
@@ -109,8 +111,17 @@ public static class ConversationHelpers
         var blocks = new List<MessageContent>();
         var sb = new StringBuilder();
 
-        foreach (ConversationMessage message in conversation.Messages)
+        foreach (ConversationMessage inbound in conversation.Messages)
         {
+            // Thinking is display-only, exactly as on every HTTP provider: an assistant turn is
+            // resent WITHOUT its <think> blocks. Here it matters more than anywhere — the seed is a
+            // USER message, so leaving them in pastes the model's own reasoning summaries into a
+            // transcript followed by "respond as the assistant", which Opus 5.6's safeguards flag
+            // as reasoning extraction (measured 2026-12-31: 2 of 12 seeds refused).
+            ConversationMessage message = inbound.Role == Role.Assistant
+                ? ThinkingTags.StripAssistantMessage(inbound)
+                : inbound;
+
             sb.Append('[');
             sb.Append(message.Role);
             sb.AppendLine("]");

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 Physalia Contributors
+﻿// Copyright (c) 2026 Physalia Contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 using System.Collections.Generic;
@@ -131,4 +131,22 @@ public class ConversationSeedContentTests
                     new ImageContent(new InlineImage(Pixels, "image/png")),
                 }))
             .Append(new ConversationMessage(Role.Assistant, new MessageContent[] { new TextContent("I see a roof") }));
+
+    [Fact]
+    public void ToSeedContent_StripsThinkingFromAssistantTurns()
+    {
+        // A seed is a USER message: an assistant's reasoning summary pasted into it reads to
+        // Opus 5.6's safeguards as reasoning extraction, and the turn is refused.
+        Conversation conversation = Conversation.Empty
+            .Append(new ConversationMessage(Role.User, "make a circle"))
+            .Append(new ConversationMessage(Role.Assistant, "<think>secret plan about planes</think>\n\nPlaced a circle."))
+            .Append(new ConversationMessage(Role.User, "radius 8"));
+
+        string seed = string.Concat(ConversationHelpers.ToSeedContent(conversation, "go").OfType<TextContent>().Select(t => t.Text));
+
+        Assert.DoesNotContain("<think", seed, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("secret plan", seed, StringComparison.Ordinal);
+        Assert.Contains("Placed a circle.", seed, StringComparison.Ordinal);
+        Assert.Contains("radius 8", seed, StringComparison.Ordinal);
+    }
 }

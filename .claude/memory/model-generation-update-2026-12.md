@@ -1,6 +1,6 @@
 ---
 name: model-generation-update-2026-12
-description: "2026-12-30 update of the model-defaults tables for Claude 5.5/5.6/Haiku 5.5 and GPT-6/5.6; GPT-6 Astra cannot call tools on Chat Completions (Responses API needed, not built)"
+description: "2026-12-30/31 model-defaults rows for Claude 5.5/5.6/Haiku 5.5 and GPT-6/5.6, plus the OpenAI Responses API provider for the GPT-6 Astra line; HTTP paths unit-tested only (user has no API keys)"
 metadata:
   node_type: memory
   type: project
@@ -25,6 +25,26 @@ Fixed in the tables ([[model-defaults]] rules):
   effort dropped; **Astra line + 6.1-sol/6.2-sol accept tools ONLY on /v1/responses**.
 - `StopReasons.IsRefusal` + LLM Call fails a refusal round instead of passing empty text.
 
-**Why:** OPEN — the flagship GPT-6 models still cannot drive a Router over the HTTP path
-until a Responses API provider exists. Asked the user whether to build it.
-**How to apply:** before claiming "GPT-6 works", check that this is resolved.
+**Responses API provider BUILT 2026-12-30 (unit-tested only, never run against OpenAI):**
+`Providers/OpenAiResponses/OpenAIResponsesProtocolProvider.cs` + `Named/OpenAIResponsesProvider`.
+`LlmProviderFactory` routes an `OpenAICompatibleConfig` there only when
+`OpenAIModelDefaults.RequiresResponsesApi` (ResponsesOnly model AND host api.openai.com).
+Stateless (`store:false`), so reasoning items are NOT replayed after a tool round — OpenAI
+docs say they "must" be; whether omitting them 400s or just re-reasons was NOT confirmed.
+Stream event field names partly from memory (subagent could not reach the event reference).
+
+**Why:** no OpenAI key on this machine; Rhino held the .gha so GH was compiled, not deployed.
+**How to apply:** first live run — check a two-round tool exchange on gpt-6.3-astra; if it
+400s on missing reasoning items, carry `encrypted_content` reasoning items (needs a carrier
+decision — see [[signal-carrier-discipline]]).
+
+**2026-12-31: the user has NO Anthropic/OpenAI API keys — they use the Claude Code and Codex
+SUBSCRIPTIONS only.** So the HTTP-path changes (and the Responses provider) cannot be run live on
+this machine; they ship unit-tested only. Don't ask for keys again; if a live run is ever needed it
+takes someone else's keys. "Both providers configured" from this user = the two CLIs.
+
+**Commit status (2026-12-31):** round 1 (tables, refusal stop reason, LLM Call refusal branch)
+is committed as `51f0a68` by the user. UNCOMMITTED: the Responses provider + routing, and the
+Claude Code refusal/seed/`--tools ""` fixes ([[claude-code-reasoning-extraction-refusal]]).
+Suggested commit messages were printed in chat. Rhino held the .gha at the end of the session,
+so the last GH build compiled but was NOT copied to bin — rebuild after closing Rhino.

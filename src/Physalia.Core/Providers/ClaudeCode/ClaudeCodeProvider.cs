@@ -116,7 +116,10 @@ public sealed class ClaudeCodeProvider : ILlmProvider
         bool keepWarm = true;
         await foreach (var chunk in StreamTurnAsync(session, content, consumedAfter, ct))
         {
-            if (chunk is Result<LlmResponseChunk, LlmError>.Err)
+            // A refused turn is dropped too: the CLI's own history now holds the refused message
+            // and its "do not produce that again" notice, and later turns on it can be flagged.
+            if (chunk is Result<LlmResponseChunk, LlmError>.Err
+                || (chunk.IsOk(out LlmResponseChunk? ok, out _) && StopReasons.IsRefusal(ok?.StopReason)))
             {
                 keepWarm = false;
             }
@@ -124,8 +127,8 @@ public sealed class ClaudeCodeProvider : ILlmProvider
             yield return chunk;
         }
 
-        // A turn that errored or was cancelled leaves the session desynced — drop it so the next
-        // call cold-starts and reseeds cleanly.
+        // A turn that errored, was refused or was cancelled leaves the session desynced or
+        // poisoned — drop it so the next call cold-starts and reseeds cleanly.
         if (!keepWarm)
         {
             EndSession(sessionKey);

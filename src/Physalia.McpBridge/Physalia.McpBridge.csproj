@@ -25,7 +25,9 @@
          JsonElement.Parse(ReadOnlySpan<byte>, JsonDocumentOptions), added in .NET 10. Without this
          pin the app would bind to the shared framework's 8.0.0 and throw MissingMethodException —
          exactly the failure that rules the SDK out inside Rhino. -->
-    <PackageReference Include="System.Text.Json" Version="10.0.10" />
+    <!-- 10.0.16 at least: 10.0.0-10.0.15 carry CVE-2026-128145 and CVE-2026-136570 (DoS), and the
+         bridge parses JSON from remote servers it does not control. -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>

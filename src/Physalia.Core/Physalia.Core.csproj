@@ -24,6 +24,12 @@
          ("Method not found: Json.Schema.JsonSchema.FromText"). Keep in lockstep with the GhJSON
          packages' own JsonSchema.Net dependency when bumping either. -->
     <PackageReference Include="JsonSchema.Net" Version="7.2.2" />
+    <!-- Security floor, not a feature pin: JsonSchema.Net 7.2.2 -> Json.More.Net 2.0.1.2 pulls
+         System.Text.Json 8.0.0 transitively (CVE-2024-30105, CVE-2024-43485). Inside Rhino this
+         copy is never loaded (the .NET 8 shared runtime serves its own), so this changes nothing
+         there; it keeps a patched file in the package and in the test host. Stay on 8.0.x and the
+         net7.0 asset: the JSON stack ships loose for the IsExternalInit reason in Physalia.GH.csproj. -->
+    <PackageReference Include="System.Text.Json" Version="8.0.6" />
     <PackageReference Include="SharpToken" Version="2.0.6" />
     <!-- PDF text extraction, page probing and letter-level bounding boxes (Physalia.Core/Pdf).
          Apache-2.0 and 100% managed IL, so it merges cleanly into the .gha via RepackGha and needs
